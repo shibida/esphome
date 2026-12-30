@@ -109,9 +109,9 @@ sensor:
                     if (id(mode_reel) != 0) id(v0).execute();
                   } else if (x > consigne - 2.0 && x < consigne) {
                     if (id(mode_reel) != 1) id(v1).execute();
-                  } else if (x > consigne + 0.2 && x < consigne + 2.0) {
+                  } else if (x > consigne + 0.2 && x < consigne + 2.2) {
                     if (id(mode_reel) != 2) id(v2).execute();
-                  } else if (x > consigne + 2.2 && x < consigne + 4.0) {
+                  } else if (x > consigne + 2.4) {
                     if (id(mode_reel) != 3) id(v3).execute();
                   }
 
