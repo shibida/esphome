@@ -1,0 +1,264 @@
+esphome:
+  name: ventilo-poolhouse
+  friendly_name: ventilo-poolhouse
+  name_add_mac_suffix: False
+  platformio_options:
+    build_flags:
+      - -O3
+
+esp32:
+  board: esp32dev
+  framework:
+    type: esp-idf
+
+# Enable logging
+logger:
+  level: DEBUG
+  logs:
+    homeassistant.sensor: INFO
+
+# Enable Home Assistant API
+api:
+  id: api_id
+  encryption:
+    key: !secret ventilo_api_key
+
+ota:
+  - platform: esphome
+    password: !secret ventilo_ota_password
+
+wifi:
+  use_address: !secret ventilo_use_address
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+web_server:
+  port: 80
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Paris
+    servers:
+      - 0.pool.ntp.org
+      - 1.pool.ntp.org
+      - 2.pool.ntp.org
+
+globals:
+  - id: mode_reel
+    type: int
+    restore_value: no
+    initial_value: "0"
+
+number:
+  - platform: template
+    name: "Vitesse Ventilateur"
+    id: mode_int
+    min_value: 0
+    max_value: 3
+    step: 1
+    restore_value: false
+    optimistic: true
+    on_value:
+      then:
+        - if:
+            condition:
+              - switch.is_off: modeauto
+            then:
+              - delay: 50ms
+              - lambda: |-
+                  if (x == 0 && id(mode_reel) != 0) id(v0).execute();
+                  else if (x == 1 && id(mode_reel) != 1) id(v1).execute();
+                  else if (x == 2 && id(mode_reel) != 2) id(v2).execute();
+                  else if (x == 3 && id(mode_reel) != 3) id(v3).execute();
+        - if:
+            condition:
+              - switch.is_on: modeauto
+            then:
+              - delay: 100ms
+              - lambda: |-
+                  if ((int)x != id(mode_reel)) {
+                    id(mode_int).publish_state(id(mode_reel));
+                  }
+
+  - platform: template
+    name: "Température Consigne Ventilo"
+    id: temp_consigne
+    min_value: 30
+    max_value: 60
+    mode: box
+    step: 1
+    optimistic: true
+    initial_value: 45
+
+sensor:
+  - platform: homeassistant
+    entity_id: sensor.myopendtu_inverter_temperature
+    id: temperature_piece
+    on_value:
+      then:
+        - if:
+            condition:
+              - switch.is_on: modeauto
+            then:
+              - lambda: |-
+                  if (isnan(x) || x < -30 || x > 110) return;
+                  float consigne = id(temp_consigne).state;
+
+                  if (x < consigne - 5.0) {
+                    if (id(mode_reel) != 0) id(v0).execute();
+                  } else if (x > consigne - 2.0 && x < consigne) {
+                    if (id(mode_reel) != 1) id(v1).execute();
+                  } else if (x > consigne + 0.2 && x < consigne + 2.0) {
+                    if (id(mode_reel) != 2) id(v2).execute();
+                  } else if (x > consigne + 2.2 && x < consigne + 4.0) {
+                    if (id(mode_reel) != 3) id(v3).execute();
+                  }
+
+# Restart ESP32
+switch:
+  - platform: restart
+    name: "Restart"
+
+  - platform: template
+    name: "Mode Auto"
+    id: modeauto
+    optimistic: true
+    restore_mode: always_on
+
+  - platform: gpio
+    id: power
+    name: "Alimentation Ventilo"
+    pin: GPIO32
+
+output:
+  - platform: gpio
+    pin: GPIO26
+    id: interupteur
+
+script:
+  - id: appui_bref
+    then:
+      - output.turn_on: interupteur
+      - delay: 100ms
+      - output.turn_off: interupteur
+      - delay: 100ms
+
+  - id: appui_bref2
+    then:
+      - output.turn_on: interupteur
+      - delay: 100ms
+      - output.turn_off: interupteur
+      - delay: 100ms
+      - output.turn_on: interupteur
+      - delay: 100ms
+      - output.turn_off: interupteur
+      - delay: 100ms
+
+  - id: appui_bref3
+    then:
+      - output.turn_on: interupteur
+      - delay: 100ms
+      - output.turn_off: interupteur
+      - delay: 100ms
+      - output.turn_on: interupteur
+      - delay: 100ms
+      - output.turn_off: interupteur
+      - delay: 100ms
+      - output.turn_on: interupteur
+      - delay: 100ms
+      - output.turn_off: interupteur
+      - delay: 100ms
+
+  - id: v1
+    then:
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 0;"
+          then:
+            - script.execute: appui_bref
+            - lambda: "id(mode_reel) = 1;"
+            - lambda: "id(mode_int).publish_state(1);"
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 2;"
+          then:
+            - script.execute: appui_bref3
+            - lambda: "id(mode_reel) = 1;"
+            - lambda: "id(mode_int).publish_state(1);"
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 3;"
+          then:
+            - script.execute: appui_bref2
+            - lambda: "id(mode_reel) = 1;"
+            - lambda: "id(mode_int).publish_state(1);"
+  - id: v2
+    then:
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 0;"
+          then:
+            - script.execute: appui_bref2
+            - lambda: "id(mode_reel) = 2;"
+            - lambda: "id(mode_int).publish_state(2);"
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 1;"
+          then:
+            - script.execute: appui_bref
+            - lambda: "id(mode_reel) = 2;"
+            - lambda: "id(mode_int).publish_state(2);"
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 3;"
+          then:
+            - script.execute: appui_bref3
+            - lambda: "id(mode_reel) = 2;"
+            - lambda: "id(mode_int).publish_state(2);"
+  - id: v3
+    then:
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 0;"
+          then:
+            - script.execute: appui_bref3
+            - lambda: "id(mode_reel) = 3;"
+            - lambda: "id(mode_int).publish_state(3);"
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 1;"
+          then:
+            - script.execute: appui_bref2
+            - lambda: "id(mode_reel) = 3;"
+            - lambda: "id(mode_int).publish_state(3);"
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 2;"
+          then:
+            - script.execute: appui_bref
+            - lambda: "id(mode_reel) = 3;"
+            - lambda: "id(mode_int).publish_state(3);"
+  - id: v0
+    then:
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 1;"
+          then:
+            - script.execute: appui_bref3
+            - lambda: "id(mode_reel) = 0;"
+            - lambda: "id(mode_int).publish_state(0);"
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 2;"
+          then:
+            - script.execute: appui_bref2
+            - lambda: "id(mode_reel) = 0;"
+            - lambda: "id(mode_int).publish_state(0);"
+      - if:
+          condition:
+            - lambda: "return id(mode_reel) == 3;"
+          then:
+            - script.execute: appui_bref
+            - lambda: "id(mode_reel) = 0;"
+            - lambda: "id(mode_int).publish_state(0);"
